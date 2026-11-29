@@ -1,10 +1,61 @@
 import time
 import math
 import tkinter as tk
-from tkinter import simpledialog, messagebox
+from tkinter import simpledialog, messagebox, ttk
 
 from asterism import Asterism
 from asterism_btns import AsterismBtns
+
+THEMES = {
+    "Dark":{
+        "window":"#1E1E2E",
+        "header":"#181825",
+        "toolbar":"#313244",
+        "canvas":"#11111B",
+        "statusbar":"#313244",
+        "text":"#CDD6FE",
+        "accent":"#89B4FA",
+        "highlight":"#E8F1FF",
+        "fill":"#45475A",
+        "line":"#377B7D"
+    },
+    "Light":{
+        "window":"#F5F5F5",
+        "header": "#E5E5E5",
+        "toolbar": "#D6D6D6",
+        "canvas": "#FFFFFF",
+        "statusbar": "#D6D6D6",
+        "text": "#222222",
+        "accent": "#24303B",
+        "highlight":"#D9D9D9",
+        "fill":"#C7BAB1",
+        "line":"#343A40"
+    },
+    "Ocean": {
+        "window": "#152238",
+        "header": "#101B2D",
+        "toolbar": "#203653",
+        "canvas": "#0D1929",
+        "statusbar": "#203653",
+        "text": "#D6ECFF",
+        "accent": "#3894BA",
+        "highlight":"#48A892",
+        "fill":"#1C385C",
+        "line":"#0D5D75"
+    },
+    "Forest": {
+        "window": "#1B2922",
+        "header": "#142019",
+        "toolbar": "#293D32",
+        "canvas": "#101B15",
+        "statusbar": "#293D32",
+        "text": "#E0F0E5",
+        "accent": "#8FBC8F",
+        "highlight":"#72CC72",
+        "fill":"#254735",
+        "line":"#48A389"
+    }
+}
 
 
 class AsterismGUI:
@@ -16,7 +67,9 @@ class AsterismGUI:
         self.root.title("Asterism")
         self.root.geometry("1100x700")
         self.root.minsize(600,450)
-        self.root.configure(bg="#1e1e2e")
+        self.current_theme = "Dark"
+        self.colors = THEMES[self.current_theme]
+        self.root.configure(bg=self.colors["window"])
 
         # Asterism Object
         self.map = Asterism()
@@ -35,50 +88,52 @@ class AsterismGUI:
         self.placement_guide = {}
 
         # Selected bubble for various use applications
+        self.clicked_bubble = None
         self.selected_bubble = None
         self.selected_connection = None
-        self.last_click = None
+        self.connecting = False
         
         # Mouse click variables
         self.left_click_timer = None
-        self.left_hold_timer = None
         self.left_is_holding = False
-        self.left_click_count = 0
-
         self.right_click_timer = None
-        self.right_hold_timer = None
         self.right_is_holding = False
-        self.right_click_count = 0
 
-
-        # Mouse timings
-        self.HOLD_DELAY = 250
-        self.DOUBLE_DELAY = 200
         # Mouse coordinates
         self.mouse_x = 0
         self.mouse_y = 0
 
-        self.color = "#CDD6FE"
+        # Canvas panning vars
+        self.view_offset_x = 0
+        self.view_offset_y = 0
+        self.offset_start_x = 0
+        self.offset_start_y = 0
+
+        # Bubble / connection start values
+        self.bubble_start_x = []
+        self.bubble_start_y = []
+        self.connection_start_x = []
+        self.connection_start_y = []
 
 
         # ------------------------------
         # HEADER
         # ------------------------------
 
-        header = tk.Frame(root, bg="#181825", height=65)
-        header.pack(fill="x")
+        self.header = tk.Frame(root, bg="#181825", height=65)
+        self.header.pack(fill="x")
 
-        title = tk.Label(
-            header,
+        self.title = tk.Label(
+            self.header,
             text="Concept Asterism",
             font=("Arial", 22, "bold"),
             fg="#cdd6f4",
             bg="#181825"
         )
-        title.pack(side="left", padx=20, pady=12)
+        self.title.pack(side="left", padx=20, pady=12)
 
         self.layer_title = tk.Label(
-            header,
+            self.header,
             text= self.map.layer_names[self.map.current_layer],
             font = ("Arial", 17, "bold"),
             fg = "#cdd6f4",
@@ -94,17 +149,33 @@ class AsterismGUI:
         # ToolBar will be respecced to handle Menu/IO Options. Bubble creation should be
         # handled with mouse button presses.
 
-        toolbar = tk.Frame(root, bg="#313244", height=50)
-        toolbar.pack(fill="x")
+        self.toolbar = tk.Frame(root, bg="#313244", height=50)
+        self.toolbar.pack(fill="x")
+
+        self.theme_selector = ttk.Combobox(
+            self.toolbar,
+            values=list(THEMES.keys()),
+            state="readonly",
+            width=10
+        )
+
+        self.theme_selector.set(self.current_theme)
+
+        self.theme_selector.pack(side="left", ipady = 2, padx=10, pady=8)
+
+        self.theme_selector.bind(
+            "<<ComboboxSelected>>",
+            self.change_theme
+        )
 
         tk.Button(
-            toolbar,
-            text="Display Map",
-            command=self.draw_map
+            self.toolbar,
+            text="Reset Position",
+            command=self.reset_position
         ).pack(side="right", padx=5, pady=8)
 
         tk.Button(
-            toolbar,
+            self.toolbar,
             text="Cycle Layer",
             command=self.cycle_layer
         ).pack(side="right", padx=5, pady=8)
@@ -113,11 +184,11 @@ class AsterismGUI:
         # STATUS BAR
         # ------------------------------
 
-        statusbar = tk.Frame(root, bg="#313244", height=20)
-        statusbar.pack(fill="x",side="bottom")
+        self.statusbar = tk.Frame(root, bg="#313244", height=20)
+        self.statusbar.pack(fill="x",side="bottom")
 
         self.status = tk.Label(
-            statusbar,
+            self.statusbar,
             text="Ready",
             fg="#cdd6f4",
             bg="#313244"
@@ -125,7 +196,7 @@ class AsterismGUI:
         self.status.pack(side="left", padx=3)
 
         self.coordinates = tk.Label(
-            statusbar,
+            self.statusbar,
             text="0,0",
             fg="#cdd6f4",
             bg="#313244"
@@ -164,7 +235,8 @@ class AsterismGUI:
             0,0,0,0,
             fill = "#5C5F72",
             width = 2,
-            state = "hidden"
+            state = "hidden",
+            smooth = True
         )
 
 
@@ -232,85 +304,127 @@ class AsterismGUI:
 
     # Checks coordinates of mouse
     def on_mouse_move(self, event):
+        # set mouse coords
         self.mouse_x = event.x
         self.mouse_y = event.y
         self.coordinates.config(
-            text=f"{self.mouse_x}, {self.mouse_y}"
+            text=f"{self.mouse_x - self.view_offset_x}, {self.mouse_y - self.view_offset_y}"
         )
 
 
     # ------------------------------
     # Left Click Checker
     # ------------------------------
-    
-    # Left click hold checker - determines click type (single, double, hold)
+
     def left_click_press(self, event):
-        # Reset variables
+
+        # Reset hold and timer values. hide menus.
         self.left_is_holding = False
-        if self.left_click_timer:
-            event.widget.after_cancel(self.left_click_timer)
-            self.left_click_timer = None
-        
-        # Start a timer
-        self.left_hold_timer = self.root.after(self.HOLD_DELAY, lambda: self.set_left_holding(event, True))
+        self.connecting = False
+        self.menus.hide_thought_menu()
+        self.menus.hide_connection_menu()
 
-    # Set left_is_holding to True, allowing left click motions
-    def set_left_holding(self, event, hold):
-        self.status.config(
-            text="Hold left click"
-        )
-        self.reset_variables("left_hold")
+        # Select bubbles or connections at this location
+        self.clicked_bubble = self.find_bubble_at(event.x, event.y, 48, True)
+        self.selected_connection = self.find_connection_at(event.x, event.y)
 
-        clicked = self.find_bubble_at(event.x, event.y, 48, True)
-        if clicked:
-            self.selected_bubble = clicked
-            self.left_is_holding = hold
+        self.left_click_timer = time.perf_counter()
 
-
-    # Left click single double checker - if hold method wasn't called,
-    # call single or double method
     def left_click_release(self, event):
-        # Reset hold timer
-        if self.left_hold_timer:
-            self.root.after_cancel(self.left_hold_timer)
-            self.left_hold_timer = None
 
-        # If hold was called: place bubble, then return
-        if self.left_is_holding:
+        # single click -> connection mode
+        if not self.left_is_holding:
+            self.left_click_timer = None
+            self.on_left_click(event)
 
-            # Check drop location
-            clicked = self.find_bubble_at(event.x, event.y, 192, False)
+        # hold click -> move bubble / move connection / create bubble
+        else:
 
-            # Set bubble location if drop location is not too close to another bubble
-            # Change status if drop fails
-            if clicked is None or clicked is self.selected_bubble:
-                self.selected_bubble.x = event.x
-                self.selected_bubble.y = event.y
+            self.selected_bubble = self.clicked_bubble
 
-                # Reset the midpoint of all connections linked to this thought
-                for connection in self.map.connections:
-                    if connection.node_one == self.selected_bubble or connection.node_two == self.selected_bubble:
-                        connection.reset_midpoint()
+            # Move bubble
+            if self.selected_bubble:
+                # Check if drop location already has a nearby bubble, move will be canceled if so
+                clicked = self.find_bubble_at(event.x, event.y, 192, False)
 
-                self.status.config(
-                    text=f"Movement of {self.selected_bubble.name} completed."
-                )
+                # Set bubble location if drop location is not too close to another bubble
+                # Change status if drop fails
+                if clicked is None:
+
+                    self.selected_bubble.x = event.x
+                    self.selected_bubble.y = event.y
+
+                    # Reset the midpoint of all connections linked to this thought
+                    for connection in self.map.connections:
+                        if connection.node_one == self.selected_bubble or connection.node_two == self.selected_bubble:
+                            connection.reset_midpoint()
+                            clicked = self.find_bubble_at(connection.x, connection.y, 48, True)
+                            if clicked:
+                                self.bump_connection(connection.x, connection.y, connection)
+
+                    self.status.config(
+                        text=f"Movement of {self.selected_bubble.name} completed."
+                    )
+
+                else:
+                    self.status.config(
+                        text=f"Movement of {self.selected_bubble.name} canceled: too close to {clicked.name}."
+                    )
+                # Reset Variables
+                self.reset_selected()
+
+            # Move connection
+            elif self.selected_connection:
+
+                self.bump_connection(event.x, event.y, self.selected_connection)
+
+                self.reset_selected()
+
+            # Create thought
             else:
-                self.status.config(
-                    text=f"Movement of {self.selected_bubble.name} canceled: too close to {clicked.name}."
+                clicked = self.find_bubble_at(event.x, event.y, 192, False)
+
+                if clicked:
+                    self.status.config(
+                        text=f"Could not create thought: Too close to {clicked.name}."
+                    )
+                    self.left_is_holding = False
+                    return
+
+                # Prompt bubble name
+                name = simpledialog.askstring(
+                    "New Thought",
+                    "Name your new thought:"
                 )
-            # Reset Variables
-            self.selected_bubble = None
-            self.left_click_count = 0
-            self.left_is_holding = False
 
-            return
+                if not name or not name.strip():
+                    self.left_is_holding = False
+                    return
 
-        self.left_click_count += 1
-        if self.left_click_count == 1:
-            self.left_click_timer = self.root.after(self.DOUBLE_DELAY, lambda: self.on_left_click(event))
-        elif self.left_click_count > 1:
-            self.on_double_left_click(event)
+                # Draw bubble
+                self.map.add_bubble(name.capitalize(), "#45475A", "Base Thought", event.x, event.y, 48)
+
+        self.left_is_holding = False
+
+    # Move connection if inside bubble
+    def bump_connection(self, event_x, event_y, connection):
+        clicked = self.find_bubble_at(event_x, event_y, 48, True)
+
+        if clicked:
+            multiplier = 80 / math.hypot(
+                clicked.x - event_x,
+                clicked.y - event_y
+            )
+
+            # Adjust the selected connection coords outside the bubble
+            connection.x = clicked.x + ((
+                     event_x - clicked.x)) * multiplier
+            connection.y = clicked.y + ((
+                     event_y - clicked.y)) * multiplier
+
+        else:
+            connection.x = event_x
+            connection.y = event_y
 
 
     # ------------------------------
@@ -321,23 +435,18 @@ class AsterismGUI:
     # Allows for connection making.
     def on_left_click(self, event):
 
-        self.left_click_count = 0        # reset click counter
-
-        # Resets all values if last click was not a left single click
-        if self.last_click != "left_single":
-            self.selected_bubble = None
-            self.reset_variables("left_single")
-
         # Check for thought bubble
         clicked = self.find_bubble_at(event.x, event.y, 48, True)
 
-        if clicked is None:
-            self.reset_variables("left_single")
+        if self.clicked_bubble is None:
+            self.reset_selected()
             return
 
         # First click: select source
         if self.selected_bubble is None:
-            self.selected_bubble = clicked
+            self.selected_bubble = self.clicked_bubble
+
+            self.connecting = True
 
             self.status.config(
                 text=f"Source: {clicked.name}. "
@@ -357,7 +466,7 @@ class AsterismGUI:
                 "A thought cannot connect to itself."
             )
 
-            self.reset_variables("")
+            self.reset_selected()
             return
 
         # Ask user to name connection
@@ -369,16 +478,18 @@ class AsterismGUI:
 
         # Check if entered name is empty
         if not connection_name or not connection_name.strip():
-            self.reset_variables("")
+            self.reset_selected()
             return
 
         # Create connection
-        self.map.add_connection(
+        connection = self.map.add_connection(
             source,
             destination,
             connection_name.strip().capitalize(),
-            "#A6ADC8",
+            self.colors["line"],
             self.map.current_layer)
+
+        self.bump_connection(connection.x, connection.y, connection)
 
         # Change status message
         self.status.config(
@@ -386,50 +497,18 @@ class AsterismGUI:
                  f"{destination.name}"
         )
 
-        self.selected_bubble = None
+        self.reset_selected()
 
-    # Double left click function call
-    # Create bubble at that location. Will cancel if too close to another thought.
-    def on_double_left_click(self, event):
-
-        self.left_click_count = 0  # reset click counter
-
-        self.status.config(
-            text="Double left click"
-        )
-        self.reset_variables("left_double")
-
-
-        # Check if spot is empty -> not too near other bubbles
-        clicked = self.find_bubble_at(event.x, event.y, 192, True)
-        if clicked:
-            self.status.config(
-                text=f"Could not create thought: Too close to {clicked.name}."
-            )
-            return
-
-        # Prompt bubble name
-        name = simpledialog.askstring(
-            "New Thought",
-            "Name your new thought:"
-        )
-
-        if not name or not name.strip():
-            return
-
-        # Draw bubble
-        self.map.add_bubble(name.capitalize(), "#45475A", "Base Thought", event.x, event.y, 48)
-
-        return
 
     # Left click & hold function call
     # Uses its own button bind. Allows moving thoughts.
     def on_left_hold(self, event):
 
+        #set mouse coords
         self.mouse_x = event.x
         self.mouse_y = event.y
         self.coordinates.config(
-            text=f"{self.mouse_x}, {self.mouse_y}"
+            text=f"{self.mouse_x - self.view_offset_x}, {self.mouse_y - self.view_offset_y}"
         )
 
         return
@@ -439,49 +518,69 @@ class AsterismGUI:
     # Right Click Checker
     # ------------------------------
 
-    # Right click hold checker - determines click type (single, double, hold)
     def right_click_press(self, event):
-        # Reset variables
+
+        # Reset hold and timer values. hide menus.
         self.right_is_holding = False
-        if self.right_click_timer:
-            event.widget.after_cancel(self.right_click_timer)
-            self.right_click_timer = None
+        self.connecting = False
+        self.menus.hide_thought_menu()
+        self.menus.hide_connection_menu()
+
+        # Select bubbles or connections at this location
+        self.selected_bubble = self.find_bubble_at(event.x, event.y, 48, True)
+        self.selected_connection = self.find_connection_at(event.x, event.y)
+
+        # Set offset start values to where you clicked
+        self.offset_start_x = event.x
+        self.offset_start_y = event.y
+
+        # Get initial xy values of each bubble and connection
+        self.bubble_start_x.clear()
+        self.bubble_start_y.clear()
+        for bubble in self.map.bubbles:
+            self.bubble_start_x.append(bubble.x)
+            self.bubble_start_y.append(bubble.y)
+
+        self.connection_start_x.clear()
+        self.connection_start_y.clear()
+        for connection in self.map.connections:
+            self.connection_start_x.append(connection.x)
+            self.connection_start_y.append(connection.y)
 
         # Start a timer
-        self.right_hold_timer = self.root.after(self.HOLD_DELAY, lambda: self.set_right_holding(event, True))
+        self.right_click_timer = time.perf_counter()
 
-    # Set right_is_holding to True, allowing right click motions
-    def set_right_holding(self, event, hold):
-        self.status.config(
-            text="Hold right click"
-        )
-        self.reset_variables("right_hold")
-
-        clicked = self.find_bubble_at(event.x, event.y, 48, True)
-        if clicked:
-            self.selected_bubble = clicked
-            self.right_is_holding = hold
-
-    # Right click single double checker - if hold method wasn't called,
-    # call single or double method
     def right_click_release(self, event):
-        # Reset hold timer
-        if self.right_hold_timer:
-            self.root.after_cancel(self.right_hold_timer)
-            self.right_hold_timer = None
 
-        # If hold was called, return
-        if self.right_is_holding:
-            self.right_click_count = 0
-            return
+        # single click -> bring bubble/connection menu
+        if not self.right_is_holding:
+            self.right_click_timer = None
+            self.on_right_click()
 
-        # Count the amount of click releases within a small time period,
-        # then call single/double clicks
-        self.right_click_count += 1
-        if self.right_click_count == 1:
-            self.right_click_timer = self.root.after(self.DOUBLE_DELAY, lambda: self.on_right_click(event))
-        elif self.right_click_count > 1:
-            self.on_double_right_click(event)
+        else:
+
+            self.view_offset_x = self.view_offset_x + (event.x - self.offset_start_x)
+            self.view_offset_y = self.view_offset_y + (event.y - self.offset_start_y)
+
+            index = 0
+            for bubble in self.map.bubbles:
+                bubble.x = self.bubble_start_x[index] + (event.x - self.offset_start_x)
+                bubble.y = self.bubble_start_y[index] + (event.y - self.offset_start_y)
+
+                index += 1
+
+            index = 0
+            for connection in self.map.connections:
+                connection.x = self.connection_start_x[index] + (event.x - self.offset_start_x)
+                connection.y = self.connection_start_y[index] + (event.y - self.offset_start_y)
+
+                index += 1
+
+
+
+
+        self.right_is_holding = False
+        self.right_click_timer = None
 
 
     # ------------------------------
@@ -490,60 +589,39 @@ class AsterismGUI:
 
     # Single right click function call
     # When you click on a thought, pull up thought menu*            *incomplete
-    def on_right_click(self, event):
+    def on_right_click(self):
 
-        self.right_click_count = 0  # reset click counter
-
-        self.status.config(
-            text="Single right click"
-        )
-
-        self.reset_variables("right_single")
-
-        # Check for thought bubble
-        clicked = self.find_bubble_at(event.x, event.y, 48, True)
-        if clicked is None:
+        # if bubble selected, show menu
+        if self.selected_bubble:
+            self.menus.show_thought_menu(self.selected_bubble)
             return
 
-        self.selected_bubble = clicked
-
-        # Open thought menu near thought
-        self.menus.show_thought_menu(clicked)
-
-    # Double right click function call
-    # Brings up the menu for the selected connection
-    def on_double_right_click(self, event):
-
-        self.right_click_count = 0  # reset click counter
-
-        self.status.config(
-            text="Double right click"
-        )
-
-        self.reset_variables("right_double")
-
-        # Check for connection
-        clicked = self.find_connection_at(event.x, event.y)
-        if clicked is None:
+        if self.selected_connection:
+            self.menus.show_connection_menu(self.selected_connection)
             return
-
-        self.selected_connection = clicked
-
-        self.menus.show_connection_menu(clicked)
-
-        return
 
     # Right click & hold function call
     #
     def on_right_hold(self, event):
 
-        # Reset click count, left_is_holding is set to true to prevent single/double click calls
-        self.right_is_holding = True
-        self.right_click_count = 0
+        #self.canvas.scan_dragto(event.x - self.offset_start_x, event.y - self.offset_start_y, gain=1)
+        # Update bubble / connection positions based on mouse movement
 
-        self.status.config(
-            text="Hold right click"
-        )
+        if self.right_is_holding:
+            index = 0
+            for bubble in self.map.bubbles:
+                bubble.x = self.bubble_start_x[index] + (event.x - self.offset_start_x)
+                bubble.y = self.bubble_start_y[index] + (event.y - self.offset_start_y)
+
+                index += 1
+
+            index = 0
+            for connection in self.map.connections:
+                connection.x = self.connection_start_x[index] + (event.x - self.offset_start_x)
+                connection.y = self.connection_start_y[index] + (event.y - self.offset_start_y)
+
+                index += 1
+
         return
 
     # ------------------------------
@@ -629,7 +707,7 @@ class AsterismGUI:
                 self.canvas.delete(ids["text"])
 
         self.map.remove_bubble(self.selected_bubble)
-        self.reset_variables("")
+        self.reset_selected()
 
     # Deletes the selected connection
     def delete_connection(self):
@@ -643,7 +721,7 @@ class AsterismGUI:
         self.canvas.delete(ids["text"])
 
         self.map.remove_connection(self.selected_connection)
-        self.reset_variables("")
+        self.reset_selected()
 
     # ------------------------------
     # Utility Methods
@@ -665,16 +743,21 @@ class AsterismGUI:
 
     # Reset variable values if you use a different function midway
     # This function needs a bit of a rework. Don't mind it yet.
-    def reset_variables(self, mode: str):
-        if mode != "left_hold":
-            self.selected_bubble = None
-        if mode != "right_hold":
-            self.selected_connection = None
-        self.menus.hide_thought_menu()
-        self.menus.hide_connection_menu()
-        self.last_click = mode
+    def reset_selected(self):
+        self.selected_bubble = None
+        self.selected_connection = None
 
-    #def connection_recolor
+    # sets 'camera' back to base position
+    def reset_position(self):
+        for bubble in self.map.bubbles:
+            bubble.x = bubble.x - self.view_offset_x
+            bubble.y = bubble.y - self.view_offset_y
+        for connection in self.map.connections:
+            connection.x = connection.x - self.view_offset_x
+            connection.y = connection.y - self.view_offset_y
+
+        self.view_offset_x = 0
+        self.view_offset_y = 0
 
     # Focus function should show all connections for the selected thought.
     # Other connections should be transparent
@@ -689,6 +772,54 @@ class AsterismGUI:
         else: self.map.current_layer += 1
 
     # ------------------------------
+    # CHANGE THEME
+    # ------------------------------
+
+    # Modifies Asterism color theme to the chosen theme
+    def change_theme(self, event = None):
+        self.current_theme = self.theme_selector.get()
+
+        self.colors = THEMES[self.current_theme]
+
+        self.root.configure(bg = self.colors["window"])                                 # Canvas colors
+        self.canvas.configure(bg = self.colors["canvas"])
+
+        self.header.configure(bg = self.colors["header"])                               # Header and titles
+        self.title.configure(fg = self.colors["text"], bg = self.colors["header"])
+        self.layer_title.configure(fg = self.colors["text"], bg = self.colors["header"])
+
+        self.toolbar.configure(bg = self.colors["toolbar"])                             # Toolbar and buttons
+
+        self.statusbar.configure(bg = self.colors["statusbar"])                         # Statusbar and info
+        self.status.configure(fg = self.colors["text"], bg = self.colors["statusbar"])
+        self.coordinates.configure(fg = self.colors["text"], bg = self.colors["statusbar"])
+
+        self.canvas.itemconfigure(self.connection_line, fill = self.colors["fill"])     # Suggestion line / circle
+        self.canvas.itemconfigure(self.connection_line, fill=self.colors["fill"])
+        self.canvas.itemconfigure(self.placement_guide["pr"], fill=self.colors["window"])
+        self.canvas.itemconfigure(self.placement_guide["inner"], outline = self.colors["accent"],fill=self.colors["fill"])
+
+        # Retheme bubbles
+        for bubble in self.map.bubbles:
+            ids = self.bubble_id[bubble]
+            bubble.rgb = self.colors["fill"]
+            self.canvas.itemconfigure(
+                ids["text"],
+                fill = self.colors["text"]
+            )
+
+        # Retheme connections
+        for connection in self.map.connections:
+            ids = self.connection_id[connection]
+            connection.rgb = self.colors["line"]
+            self.canvas.itemconfigure(
+                ids["text"],
+                fill = self.colors["text"]
+            )
+
+
+
+    # ------------------------------
     # DRAW FUNCTIONS
     # ------------------------------
 
@@ -699,10 +830,8 @@ class AsterismGUI:
             text=self.map.layer_names[self.map.current_layer]
         )
 
-        #self.canvas.delete("all")
-
         # Draw thought connection line
-        if self.last_click == "left_single" and self.selected_bubble:
+        if self.connecting:
             # Update temp line
             self.canvas.coords(
                 self.connection_line,
@@ -716,16 +845,38 @@ class AsterismGUI:
                 self.connection_line,
                 state="normal"
             )
+
+        # Shows Line as you are moving it
+        elif self.selected_connection and self.left_is_holding:
+            # Show end line
+            self.canvas.coords(
+                self.connection_line,
+                self.selected_connection.node_one.x,
+                self.selected_connection.node_one.y,
+                ((self.mouse_x * 2 + self.selected_connection.node_one.x) / 3),
+                ((self.mouse_y * 2 + self.selected_connection.node_one.y) / 3),
+                self.mouse_x,
+                self.mouse_y,
+                ((self.mouse_x * 2 + self.selected_connection.node_two.x) / 3),
+                ((self.mouse_y * 2 + self.selected_connection.node_two.y) / 3),
+                self.selected_connection.node_two.x,
+                self.selected_connection.node_two.y,
+            )
+            self.canvas.itemconfigure(
+                self.connection_line,
+                state="normal"
+            )
         else:
             self.canvas.itemconfigure(
                 self.connection_line,
                 state="hidden"
             )
 
+
         ids = self.placement_guide
 
         # Draw bubble placement and minimum distance ring
-        if self.left_is_holding:
+        if self.left_is_holding and self.selected_connection is None:
 
             # Placement Ring - How close a bubble can be placed to another
             self.canvas.coords(
@@ -761,10 +912,12 @@ class AsterismGUI:
         # Draw connections first.
         for connection in self.map.connections:
             # Filter out connections not in this layer.
+
+            # If connection does not have a set of IDs, create them
+            if connection not in self.connection_id:
+                self.create_connection(connection)
+
             if connection.layer == self.map.current_layer:
-                # If connection does not have a set of IDs, create them
-                if connection not in self.connection_id:
-                    self.create_connection(connection)
 
                 # Update connection IDs, then use them
                 self.update_connection(connection)
@@ -810,7 +963,7 @@ class AsterismGUI:
             bubble.x,
             bubble.y,
             text = bubble.name,
-            fill = "#CDD6F4",
+            fill = self.colors["text"],
             font = ("Arial", 11, "bold"),
             width = 85
         )
@@ -844,10 +997,10 @@ class AsterismGUI:
 
         # Change outline if selected
         if bubble is self.selected_bubble:
-            outline = "#F9E2AF"
+            outline = self.colors["highlight"]
             width = 5
         else:
-            outline = "#89B4FA"
+            outline = self.colors["accent"]
             width = 3
 
         # Update oval color
@@ -912,12 +1065,12 @@ class AsterismGUI:
         # adding midpoints 1 and 3 makes the curve less smooth so the names stay close to the line.
         x1 = connection.node_one.x
         y1 = connection.node_one.y
-        mid_x1 = (connection.x + connection.x + connection.node_one.x) / 3
-        mid_y1 = (connection.y + connection.y + connection.node_one.y) / 3
+        mid_x1 = (connection.x * 2 + connection.node_one.x) / 3
+        mid_y1 = (connection.y * 2 + connection.node_one.y) / 3
         mid_x2 = connection.x
         mid_y2 = connection.y
-        mid_x3 = (connection.x + connection.x + connection.node_two.x) / 3
-        mid_y3 = (connection.y + connection.y + connection.node_two.y) / 3
+        mid_x3 = (connection.x * 2 + connection.node_two.x) / 3
+        mid_y3 = (connection.y * 2 + connection.node_two.y) / 3
         x2 = connection.node_two.x
         y2 = connection.node_two.y
 
@@ -948,6 +1101,7 @@ class AsterismGUI:
 
         # This prevents it from laying on top of thoughts
         self.canvas.tag_lower(ids["line"])
+        self.canvas.tag_raise(ids["text"])
 
     # ------------------------------
     # DRAW CYCLE FUNCTIONS
@@ -964,6 +1118,16 @@ class AsterismGUI:
             return
 
         current_time = time.perf_counter()
+
+        if self.left_click_timer:       # Check for hold
+            if current_time - self.left_click_timer > 0.1:
+                self.left_is_holding = True
+                self.left_click_timer = None
+
+        if self.right_click_timer:      # Check for hold
+            if current_time - self.right_click_timer > 0.1:
+                self.right_is_holding = True
+                self.right_click_timer = None
 
         dt = current_time - self.last_frame
         self.last_frame = current_time

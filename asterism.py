@@ -34,10 +34,11 @@ class Asterism:
         for index, connection in enumerate(self.connections):
             if connection.layer > layer:
                 self.connections.insert(index, new_connection)
-                return
+                return new_connection
 
         # Insert at the end if in latest layer
         self.connections.append(new_connection)
+        return new_connection
 
     # Add a new layer with the given name. Current layer will be set to this layer.
     def add_layer(self, name):
