@@ -838,8 +838,10 @@ class AsterismGUI:
             return
 
         # Delete connections in layer
-        for connection in self.map.connections:
-            if connection.layer == self.map.current_layer:
+        for connection in self.map.connections[:]:
+            if connection.layer > self.map.current_layer:
+                connection.layer -= 1
+            elif connection.layer == self.map.current_layer:
                 ids = self.connection_id.pop(connection)
                 self.canvas.delete(ids["line"])
                 self.canvas.delete(ids["text"])
