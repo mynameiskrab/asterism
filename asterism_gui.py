@@ -1,3 +1,5 @@
+import os
+import sys
 import time
 import math
 import json
@@ -61,6 +63,11 @@ THEMES = {
     }
 }
 
+# Allows icon to be bundled
+def resource_path(relative_path):
+    """Get absolute path to resource, works for dev and for PyInstaller."""
+    base_path = getattr(sys, '_MEIPASS', os.path.abspath("."))
+    return os.path.join(base_path, relative_path)
 
 class AsterismGUI:
 
@@ -76,7 +83,8 @@ class AsterismGUI:
         self.root.configure(bg=self.colors["window"])
 
         # Set Icon
-        icon = tk.PhotoImage(file="AsterismIcon.png")
+        icon_path = resource_path("AsterismIcon.png")
+        icon = tk.PhotoImage(file=icon_path)
         root.iconphoto(True, icon)
 
         # Asterism Object
