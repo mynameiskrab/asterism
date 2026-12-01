@@ -319,6 +319,8 @@ class AsterismGUI:
         # Binds mouse movements to check for mouse coordinates
         self.canvas.bind("<Motion>", self.on_mouse_move)
 
+        # Rename layer
+        self.layer_title.bind("<Button-3>", self.rename_layer)
 
         # ------------------------------
         # TEST DATA
@@ -328,10 +330,7 @@ class AsterismGUI:
         self.map.add_bubble("World", "#45475a", "bop", 680, 250, 48)
 
         self.map.add_connection(self.map.bubbles[0], self.map.bubbles[1], "Winner", "#1C5FC9", 0)
-        self.map.add_connection(self.map.bubbles[0], self.map.bubbles[1], "Friends", "#9C845C", 1)
-        self.map.connections[1].modified = True
-
-        self.map.add_layer("Tester")
+        self.map.connections[0].modified = True
 
         self.start_cycle()
 
@@ -930,6 +929,16 @@ class AsterismGUI:
             self.map.current_layer = 0
 
         else: self.map.current_layer += 1
+
+    def rename_layer(self, event):
+        name = simpledialog.askstring(
+            "Rename layer:",
+            "Rename layer:"
+        )
+        if not name or not name.strip():
+            return
+
+        self.map.layer_names[self.map.current_layer] = name.capitalize()
 
     # ------------------------------
     # CHANGE THEME
