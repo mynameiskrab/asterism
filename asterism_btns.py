@@ -12,8 +12,7 @@ class AsterismBtns:
 
         self.create_thought_menu()
         self.create_connection_menu()
-
-        self.del_color = "#E3C5BF"
+        self.create_memory_menu()
 
         # Setup style
         self.style = ttk.Style()
@@ -44,13 +43,19 @@ class AsterismBtns:
         #-- Delete Button --#
         self.style.configure(
             "Delete.TButton",
-            foreground = self.del_color,
+            foreground = "#E3C5BF",
             background = "#AB3318",
         )
         self.style.map(
             'Delete.TButton',
             foreground = [("pressed", "#F5F5F5")],
             background = [("pressed", "#FF4117")],
+        )
+
+        #-- Scrollbar --#
+        self.style.configure(
+            "TScrollbar",
+            width = 10,
         )
 
 
@@ -70,6 +75,14 @@ class AsterismBtns:
         )
         self.thought_menu.place_forget()
 
+        # Allows customization of thought color
+        tho_color_btn = ttk.Button(
+            self.thought_menu,
+            text = "Color",
+            command = self.gui.change_color
+        )
+        tho_color_btn.grid(row= 0, column= 0, padx = 4, pady = 4, sticky="nsew")
+
         # Allows you to rename thought
         self.thought_name_slot = tk.Entry(
             self.thought_menu,
@@ -81,24 +94,17 @@ class AsterismBtns:
             bg = "#1E1E2E",
             insertbackground="#CDD6FE"
         )
-        self.thought_name_slot.grid(row=0, column=0, ipadx = 3, ipady = 3,padx = 4, pady = 4, sticky="w")
+        self.thought_name_slot.grid(row=0, column=1, ipadx = 3, ipady = 3,padx = (0, 4), pady = 4, sticky="nsew")
         self.thought_name_slot.bind("<KeyRelease>", self.gui.update_name)
 
         # Focus on this thought, revealing all connections splayed out. stub
-        focus_btn = ttk.Button(
+        reset_btn = ttk.Button(
             self.thought_menu,
-            text = "Focus",
-            command = self.gui.focus_thought
+            text = "Reset Color",
+            command = self.gui.reset_color
         )
-        focus_btn.grid(row=0, column=1, padx = (0, 4), pady = 4, sticky="w")
+        reset_btn.grid(row=1, column=0, padx = 4, pady = (0, 4), sticky="nsew")
 
-        # Allows customization of thought color
-        tho_color_btn = ttk.Button(
-            self.thought_menu,
-            text = "Recolor",
-            #command = self.bubble_recolor
-        )
-        tho_color_btn.grid(row= 1, column= 0, padx = 4, pady = (0, 4), sticky="ew")
 
         # Deletes this thought, will add a confirmation prompt later
         tho_del_btn = ttk.Button(
@@ -107,7 +113,7 @@ class AsterismBtns:
             command = self.gui.delete_thought,
             style = "Delete.TButton"
         )
-        tho_del_btn.grid(row=1, column=1, padx = (0, 4), pady = (0, 4), sticky="ew")
+        tho_del_btn.grid(row=1, column=1, padx = (0, 4), pady = (0, 4), sticky="nsew")
 
 
         # Text box for a thoughts description/details
@@ -152,7 +158,7 @@ class AsterismBtns:
             self.connection_menu,
             text="Recolor",
             style = "ConMenu.TButton",
-            #command = self.connection_recolor
+            command = self.gui.change_color
         )
         color_btn.grid(row=1, column=0, padx=4, pady=(0, 4), sticky="w")
 
@@ -174,6 +180,119 @@ class AsterismBtns:
         # Bind key release to save text
         self.con_description_text.bind("<KeyRelease>", self.gui.update_desc)
 
+    def create_memory_menu(self):
+
+        # Frame for whole menu
+        self.memory_menu = tk.Frame(
+            self.canvas,
+            highlightthickness=2,
+            width = 0
+        )
+        self.memory_menu.place_forget()
+
+        self.prompt_label = tk.Label(
+            self.memory_menu,
+            text = "Create Connection",
+            font = ("Arial", 10, "bold"),
+            fg="#cdd6f4",
+            bg="#181825"
+        )
+        self.prompt_label.grid(row=0, column=0, padx=4, pady=(0, 4), sticky="w")
+
+        # Frame for connection memory
+        self.memory_frame = tk.Frame(
+            self.memory_menu,
+            width = 112,
+            height = 140
+        )
+        self.memory_frame.grid(row = 1, column = 0, rowspan = 4, padx = 4, pady = 4, sticky = "nsew")
+        self.memory_frame.grid_propagate(False)     # Fix size
+
+        # Canvas holds scrollbar and inner frame
+        self.memory_canvas = tk.Canvas(
+            self.memory_frame,
+            width = 100,
+            height = 80,
+            highlightthickness = 0
+        )
+        self.memory_canvas.grid(row = 0, column = 0, sticky = "nsew")
+
+        self.memory_scrollbar = ttk.Scrollbar(
+            self.memory_frame,
+            orient = "vertical",
+
+            command = self.memory_canvas.yview
+        )
+        self.memory_scrollbar.grid(row = 0, column = 1, sticky = "ns")
+
+        self.memory_frame.grid_rowconfigure(0, weight=1)
+        self.memory_frame.grid_columnconfigure(0, weight=1)
+
+        # Set bar to scroll inner frame
+        self.memory_canvas.configure(
+            yscrollcommand=self.memory_scrollbar.set
+        )
+
+        # Inner frame holds your memory widgets
+        self.memory_connections = tk.Frame(
+            self.memory_canvas,
+        )
+
+
+        self.memory_connections_window = self.memory_canvas.create_window(
+             (0, 0),
+             window=self.memory_connections,
+             anchor="nw"
+         )
+
+        # Update scroll region whenever the inner frame changes size
+        self.memory_connections.bind(
+            "<Configure>",
+            lambda event: self.memory_canvas.configure(
+                scrollregion=self.memory_canvas.bbox("all")
+            )
+        )
+
+        self.memory_canvas.bind(
+            "<MouseWheel>",
+            lambda event: self.memory_canvas.yview_scroll(
+                -1 * (event.delta // 120),
+                "units"
+            )
+        )
+
+        self.new_name_slot = tk.Entry(
+            self.memory_menu,
+            width=10,
+            font=("Arial", 10, "bold"),
+            relief="flat",
+            justify="center",
+            fg="#CDD6FE",
+            bg="#1E1E2E",
+            insertbackground="#CDD6FE"
+        )
+        self.new_name_slot.grid(row=1, column=1, ipadx=3, ipady=3, padx= (0, 4), pady=4, sticky="ew")
+
+        # Allows customization of thought color
+        color_btn = ttk.Button(
+            self.memory_menu,
+            text="Color",
+            command = self.gui.set_color
+        )
+        color_btn.grid(row=2, column=1, padx= (0, 4), pady=(0, 4), sticky="ew")
+        set_btn = ttk.Button(
+            self.memory_menu,
+            text="Cancel",
+            command=self.gui.cancel_connection
+        )
+        set_btn.grid(row=3, column=1, padx=(0, 4), pady=(0, 4), sticky="ew")
+        set_btn = ttk.Button(
+            self.memory_menu,
+            text="Create",
+            command=self.gui.create_connection
+        )
+        set_btn.grid(row=4, column=1, padx= (0, 4), pady=(0, 4), sticky="ew")
+
     # ------------------------------
     # MENU SHOW AND HIDE
     # ------------------------------
@@ -193,6 +312,8 @@ class AsterismBtns:
 
         self.thought_menu.place_forget()
 
+
+
     def show_connection_menu(self, connection):
 
         self.connection_menu.place(x = connection.x + 65, y = connection.y - 50)
@@ -207,3 +328,99 @@ class AsterismBtns:
     def hide_connection_menu(self):
 
         self.connection_menu.place_forget()
+
+
+
+    def show_memory_menu(self, memories):
+
+        for widget in self.memory_connections.winfo_children():
+            widget.destroy()
+
+        for i, memory in enumerate(memories):
+            label = tk.Label(
+                self.memory_connections,
+                width = 1,
+                height = 1,
+                bg=memory.rgb
+            )
+            label.grid(row = i, column = 1, padx = 2, pady = (0,2), sticky = "nsew")
+            button = ttk.Button(
+                self.memory_connections,
+                text = memory.name,
+                command = lambda m = memory: self.gui.set_memory_connection(m)
+            )
+            button.grid(row = i, column = 0, pady = (0,2), sticky = "w")
+
+        self.memory_menu.place(x = self.canvas.winfo_width() / 2, y = self.canvas.winfo_height() / 2)
+
+
+    def hide_memory_menu(self):
+        self.memory_menu.place_forget()
+
+
+
+    # Changes colors of menus to those of the selected theme
+    def configure_colors(self, text, window, statusbar):
+        self.style.configure(
+            "TButton",
+            foreground = text,
+            background = window
+        )
+        self.style.map(
+            "TButton",
+            foreground = [("pressed", window)],
+            background = [("pressed", text)]
+        )
+        self.thought_menu.configure(
+            bg = statusbar,
+            highlightbackground = text,
+            highlightcolor = text
+        )
+        self.thought_name_slot.configure(
+            fg = text,
+            bg = window,
+            insertbackground= text
+        )
+        self.description_text.configure(
+            fg = statusbar,
+            bg = text,
+            insertbackground=statusbar
+        )
+        self.connection_menu.configure(
+            bg = statusbar,
+            highlightbackground = text,
+            highlightcolor = text
+        )
+        self.connection_name_slot.configure(
+            fg=text,
+            bg=window,
+            insertbackground=text
+        )
+        self.con_description_text.configure(
+            fg=statusbar,
+            bg=text,
+            insertbackground=statusbar
+        )
+        self.memory_menu.configure(
+            bg = statusbar,
+            highlightbackground = text,
+            highlightcolor = text
+        )
+        self.prompt_label.configure(
+            bg = statusbar,
+            fg = text,
+        )
+        self.new_name_slot.configure(
+            fg = self.gui.connection_color,
+            bg = text,
+            insertbackground=statusbar
+        )
+        self.memory_frame.configure(
+            bg = statusbar,
+        )
+        self.memory_connections.configure(
+            bg = statusbar,
+        )
+        self.memory_canvas.configure(
+            bg = statusbar,
+        )

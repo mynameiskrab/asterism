@@ -14,6 +14,7 @@ class Connection:
         self.rgb = rgb
         self.layer = layer
         self.description = ""
+        self.modified = False
         self.x = (node_one.x + node_two.x) / 2
         self.y = (node_one.y + node_two.y) / 2
 

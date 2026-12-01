@@ -1,10 +1,14 @@
 import time
 import math
+import json
 import tkinter as tk
-from tkinter import simpledialog, messagebox, ttk
+from tkinter import simpledialog, messagebox, filedialog, ttk, colorchooser
+
 
 from asterism import Asterism
 from asterism_btns import AsterismBtns
+from thought import Thought
+from connection import Connection
 
 THEMES = {
     "Dark":{
@@ -78,10 +82,13 @@ class AsterismGUI:
         self.running = True
         self.last_frame = 0
         self.frame_interval = 16        # 1000/interval = fps
+        self.enabled_canvas = True
 
         # Bubble and connection ID
         self.bubble_id = {}
         self.connection_id = {}
+        self.connection_memory = {}
+        self.connection_color = None
 
         # variables for temp line and placement ring
         self.connection_line = None
@@ -103,6 +110,7 @@ class AsterismGUI:
         self.mouse_x = 0
         self.mouse_y = 0
 
+        # Variable used to track bubble/connection/map positions at the beginning of movement. total movement tracked by view offset.
         # Canvas panning vars
         self.view_offset_x = 0
         self.view_offset_y = 0
@@ -135,19 +143,18 @@ class AsterismGUI:
         self.layer_title = tk.Label(
             self.header,
             text= self.map.layer_names[self.map.current_layer],
-            font = ("Arial", 17, "bold"),
+            font = ("Arial", 20, "bold"),
             fg = "#cdd6f4",
             bg = "#181825",
             justify = "center"
         )
-        self.layer_title.pack(side="left", padx=250, pady=12)
+        self.layer_title.pack(side="right", padx=15, pady=12)
 
         # ------------------------------
         # TOOLBAR
         # ------------------------------
 
-        # ToolBar will be respecced to handle Menu/IO Options. Bubble creation should be
-        # handled with mouse button presses.
+        # Allows theme and layer manipulation
 
         self.toolbar = tk.Frame(root, bg="#313244", height=50)
         self.toolbar.pack(fill="x")
@@ -160,7 +167,6 @@ class AsterismGUI:
         )
 
         self.theme_selector.set(self.current_theme)
-
         self.theme_selector.pack(side="left", ipady = 2, padx=10, pady=8)
 
         self.theme_selector.bind(
@@ -170,14 +176,32 @@ class AsterismGUI:
 
         tk.Button(
             self.toolbar,
-            text="Reset Position",
-            command=self.reset_position
+            text="Cycle Layer",
+            command=self.cycle_layer
+        ).pack(side="left", padx=5, pady=8)
+
+        tk.Button(
+            self.toolbar,
+            text="Add Layer",
+            command=self.add_layer
+        ).pack(side="left", padx=5, pady=8)
+
+        tk.Button(
+            self.toolbar,
+            text="Remove Layer",
+            command=self.delete_layer
+        ).pack(side="left", padx=5, pady=8)
+
+        tk.Button(
+            self.toolbar,
+            text="Save Map",
+            command=self.save_map
         ).pack(side="right", padx=5, pady=8)
 
         tk.Button(
             self.toolbar,
-            text="Cycle Layer",
-            command=self.cycle_layer
+            text="Load Map",
+            command=self.load_map
         ).pack(side="right", padx=5, pady=8)
 
         # ------------------------------
@@ -202,6 +226,12 @@ class AsterismGUI:
             bg="#313244"
         )
         self.coordinates.pack(side="right", padx=3)
+
+        tk.Button(
+            self.statusbar,
+            text = "Reset Position",
+            command = self.reset_position,
+        ).pack(side="right", padx = 5)
 
         # ------------------------------
         # CANVAS
@@ -297,6 +327,8 @@ class AsterismGUI:
         self.map.add_layer("Tester")
 
         self.start_cycle()
+
+        self.change_theme()
         
     # ------------------------------
     # HANDLE CANVAS CLICK
@@ -318,6 +350,10 @@ class AsterismGUI:
 
     def left_click_press(self, event):
 
+        # Do nothing if canvas is disabled
+        if not self.enabled_canvas:
+            return
+
         # Reset hold and timer values. hide menus.
         self.left_is_holding = False
         self.connecting = False
@@ -331,6 +367,9 @@ class AsterismGUI:
         self.left_click_timer = time.perf_counter()
 
     def left_click_release(self, event):
+
+        if not self.enabled_canvas:
+            return
 
         # single click -> connection mode
         if not self.left_is_holding:
@@ -402,13 +441,13 @@ class AsterismGUI:
                     return
 
                 # Draw bubble
-                self.map.add_bubble(name.capitalize(), "#45475A", "Base Thought", event.x, event.y, 48)
+                self.map.add_bubble(name.capitalize(), self.colors["fill"], "Base Thought", event.x, event.y, 48)
 
         self.left_is_holding = False
 
     # Move connection if inside bubble
     def bump_connection(self, event_x, event_y, connection):
-        clicked = self.find_bubble_at(event_x, event_y, 48, True)
+        clicked = self.find_bubble_at(event_x, event_y, 80, True)
 
         if clicked:
             multiplier = 80 / math.hypot(
@@ -435,9 +474,6 @@ class AsterismGUI:
     # Allows for connection making.
     def on_left_click(self, event):
 
-        # Check for thought bubble
-        clicked = self.find_bubble_at(event.x, event.y, 48, True)
-
         if self.clicked_bubble is None:
             self.reset_selected()
             return
@@ -449,7 +485,7 @@ class AsterismGUI:
             self.connecting = True
 
             self.status.config(
-                text=f"Source: {clicked.name}. "
+                text=f"Source: {self.selected_bubble.name}. "
                      "Now select the DESTINATION thought."
             )
 
@@ -457,7 +493,7 @@ class AsterismGUI:
 
         # Second click: select destination
         source = self.selected_bubble
-        destination = clicked
+        destination = self.clicked_bubble
 
         # Prevent self-connections
         if source is destination:
@@ -469,35 +505,23 @@ class AsterismGUI:
             self.reset_selected()
             return
 
-        # Ask user to name connection
-        connection_name = simpledialog.askstring(
-            "Name Connection",
-            f"How is '{source.name}' related "
-            f"to '{destination.name}'?"
-        )
+        for connection in self.map.connections:
+            if connection.layer == self.map.current_layer:
+                if (connection.node_one == source and connection.node_two == destination) or (connection.node_two == source and connection.node_one == destination):
+                    messagebox.showwarning(
+                        "Invalid Connection",
+                        "A connection already exists for these thoughts."
+                    )
+                    self.reset_selected()
+                    self.clicked_bubble = None
+                    return
 
-        # Check if entered name is empty
-        if not connection_name or not connection_name.strip():
-            self.reset_selected()
-            return
-
-        # Create connection
-        connection = self.map.add_connection(
-            source,
-            destination,
-            connection_name.strip().capitalize(),
-            self.colors["line"],
-            self.map.current_layer)
-
-        self.bump_connection(connection.x, connection.y, connection)
-
-        # Change status message
-        self.status.config(
-            text=f"Created: {source.name} → "
-                 f"{destination.name}"
-        )
-
-        self.reset_selected()
+        # Ask user to name connection, Reset color info
+        self.update_memory()
+        self.connection_color = self.colors["line"]
+        self.menus.new_name_slot.configure(fg = self.colors["text"], bg = self.colors["line"])
+        self.menus.show_memory_menu(self.connection_memory)
+        self.enabled_canvas = False
 
 
     # Left click & hold function call
@@ -520,9 +544,14 @@ class AsterismGUI:
 
     def right_click_press(self, event):
 
+        # Do nothing if canvas is disabled
+        if not self.enabled_canvas:
+            return
+
         # Reset hold and timer values. hide menus.
         self.right_is_holding = False
         self.connecting = False
+
         self.menus.hide_thought_menu()
         self.menus.hide_connection_menu()
 
@@ -551,6 +580,9 @@ class AsterismGUI:
         self.right_click_timer = time.perf_counter()
 
     def right_click_release(self, event):
+
+        if not self.enabled_canvas:
+            return
 
         # single click -> bring bubble/connection menu
         if not self.right_is_holding:
@@ -678,14 +710,97 @@ class AsterismGUI:
             )
 
             # Find the shortest distance within the radius
-            if distance <= 40 and distance < greatest_distance and connection.layer == self.map.current_layer:
-                greatest_distance = distance
-                closest_connection = connection
+            if distance <= 40 and distance < greatest_distance:
+                if connection.layer == self.map.current_layer:
+                    greatest_distance = distance
+                    closest_connection = connection
 
         return closest_connection
 
     # ------------------------------
-    # Element Removal
+    # CONNECTION ADD METHODS
+    # ------------------------------
+
+    # Copy existing connection from memory
+    def set_memory_connection(self, memory):
+
+        connection = self.map.add_connection(
+            self.selected_bubble,
+            self.clicked_bubble,
+            memory.name,
+            memory.rgb,
+            self.map.current_layer
+        )
+
+        self.menus.hide_memory_menu()
+
+        # Change status message
+        self.status.config(
+            text=f"Created: {self.selected_bubble.name} → "
+                 f"{self.clicked_bubble.name}"
+        )
+        if connection.rgb != self.colors["line"]:
+            connection.modified = True
+
+        self.reset_selected()
+        self.clicked_bubble = None
+        self.enabled_canvas = True
+
+    # Set new connection color
+    def set_color(self):
+
+        new_color = colorchooser.askcolor(title="Change connection color")
+        self.menus.new_name_slot.configure(bg = new_color[1])
+        self.menus.new_name_slot.configure()
+        self.connection_color = new_color[1]
+
+    # Cancel connection creation
+    def cancel_connection(self):
+
+        self.menus.hide_memory_menu()
+
+        self.reset_selected()
+        self.clicked_bubble = None
+        self.enabled_canvas = True
+
+    # Create connection with given name and color
+    def create_connection(self):
+
+        connection = self.map.add_connection(
+            self.selected_bubble,
+            self.clicked_bubble,
+            self.menus.new_name_slot.get().capitalize(),
+            self.connection_color,
+            self.map.current_layer
+        )
+
+        if self.connection_color != self.colors["line"]:
+            connection.modified = True
+
+        self.menus.hide_memory_menu()
+
+        self.reset_selected()
+        self.clicked_bubble = None
+        self.enabled_canvas = True
+
+    # Add a new layer
+    def add_layer(self):
+        name = simpledialog.askstring(
+            "New Layer",
+            "Name new layer:"
+        )
+
+        if not name or not name.strip():
+            self.left_is_holding = False
+            return
+
+
+        self.map.current_layer = len(self.map.layer_names)
+        self.map.layer_names.append(name.capitalize())
+
+
+    # ------------------------------
+    # ELEMENT REMOVAL
     # ------------------------------
 
     # Deletes the selected bubble.
@@ -723,6 +838,31 @@ class AsterismGUI:
         self.map.remove_connection(self.selected_connection)
         self.reset_selected()
 
+    # Delete layer, remove all connections in that layer, then backup a layer
+    def delete_layer(self):
+
+        # Check for last layer -> fails if so
+        if len(self.map.layer_names) <= 1:
+            self.status.config(
+                text=f"Failed to remove {self.map.layer_names[0]} layer. Can't remove last layer"
+            )
+            return
+
+        # Delete connections in layer
+        for connection in self.map.connections:
+            if connection.layer == self.map.current_layer:
+                ids = self.connection_id.pop(connection)
+                self.canvas.delete(ids["line"])
+                self.canvas.delete(ids["text"])
+                self.map.remove_connection(connection)
+
+        # Pop layer
+        self.map.layer_names.pop(self.map.current_layer)
+
+        # Set current layer 1 lower if possible
+        if self.map.current_layer!= 0:
+            self.map.current_layer -= 1
+
     # ------------------------------
     # Utility Methods
     # ------------------------------
@@ -740,6 +880,25 @@ class AsterismGUI:
             self.selected_bubble.name = self.menus.thought_name_slot.get().capitalize()
         elif self.selected_connection:
             self.selected_connection.name = self.menus.connection_name_slot.get().capitalize()
+
+    def change_color(self):
+        new_color = colorchooser.askcolor(title = "Change connection color")
+        if new_color:
+            if self.selected_bubble:
+                self.selected_bubble.rgb = new_color[1]
+                self.selected_bubble.modified = True
+            elif self.selected_connection:
+                self.selected_connection.rgb = new_color[1]
+                self.selected_connection.modified = True
+
+    def reset_color(self):
+        if self.selected_bubble:
+            self.selected_bubble.rgb = self.colors["fill"]
+            self.selected_bubble.modified = False
+        if self.selected_connection:
+            self.selected_connection.rgb = self.colors["line"]
+            self.selected_connection.modified = False
+
 
     # Reset variable values if you use a different function midway
     # This function needs a bit of a rework. Don't mind it yet.
@@ -759,12 +918,6 @@ class AsterismGUI:
         self.view_offset_x = 0
         self.view_offset_y = 0
 
-    # Focus function should show all connections for the selected thought.
-    # Other connections should be transparent
-    def focus_thought(self):
-        #stub
-        return
-
     def cycle_layer(self):
         if self.map.current_layer >= len(self.map.layer_names) - 1:
             self.map.current_layer = 0
@@ -780,6 +933,8 @@ class AsterismGUI:
         self.current_theme = self.theme_selector.get()
 
         self.colors = THEMES[self.current_theme]
+
+        self.connection_color = self.colors["line"]
 
         self.root.configure(bg = self.colors["window"])                                 # Canvas colors
         self.canvas.configure(bg = self.colors["canvas"])
@@ -799,10 +954,17 @@ class AsterismGUI:
         self.canvas.itemconfigure(self.placement_guide["pr"], fill=self.colors["window"])
         self.canvas.itemconfigure(self.placement_guide["inner"], outline = self.colors["accent"],fill=self.colors["fill"])
 
+        self.menus.configure_colors(
+            self.colors["text"],
+            self.colors["window"],
+            self.colors["statusbar"]
+        )
+
         # Retheme bubbles
         for bubble in self.map.bubbles:
             ids = self.bubble_id[bubble]
-            bubble.rgb = self.colors["fill"]
+            if not bubble.modified:
+                bubble.rgb = self.colors["fill"]
             self.canvas.itemconfigure(
                 ids["text"],
                 fill = self.colors["text"]
@@ -811,7 +973,8 @@ class AsterismGUI:
         # Retheme connections
         for connection in self.map.connections:
             ids = self.connection_id[connection]
-            connection.rgb = self.colors["line"]
+            if not connection.modified:
+                connection.rgb = self.colors["line"]
             self.canvas.itemconfigure(
                 ids["text"],
                 fill = self.colors["text"]
@@ -908,15 +1071,15 @@ class AsterismGUI:
                 state="hidden"
             )
 
-
         # Draw connections first.
         for connection in self.map.connections:
-            # Filter out connections not in this layer.
 
+            self.bump_connection(connection.x, connection.y, connection)
             # If connection does not have a set of IDs, create them
             if connection not in self.connection_id:
-                self.create_connection(connection)
+                self.id_connection(connection)
 
+            # Filter out connections not in this layer.
             if connection.layer == self.map.current_layer:
 
                 # Update connection IDs, then use them
@@ -938,14 +1101,14 @@ class AsterismGUI:
         for bubble in self.map.bubbles:
 
             if bubble not in self.bubble_id:
-                self.create_bubble(bubble)
+                self.id_bubble(bubble)
 
             self.update_bubble(bubble)
 
 
 
     # Adds rendered objects for new bubble
-    def create_bubble(self, bubble):
+    def id_bubble(self, bubble):
 
         # Create oval object
         oval = self.canvas.create_oval(
@@ -996,7 +1159,7 @@ class AsterismGUI:
         )
 
         # Change outline if selected
-        if bubble is self.selected_bubble:
+        if bubble is self.selected_bubble or bubble is self.clicked_bubble:
             outline = self.colors["highlight"]
             width = 5
         else:
@@ -1018,7 +1181,7 @@ class AsterismGUI:
         )
 
     # Adds rendered objects for new connection
-    def create_connection(self, connection):
+    def id_connection(self, connection):
 
         x1 = connection.node_one.x
         y1 = connection.node_one.y
@@ -1101,7 +1264,35 @@ class AsterismGUI:
 
         # This prevents it from laying on top of thoughts
         self.canvas.tag_lower(ids["line"])
+        self.canvas.tag_raise(ids["line"], self.placement_guide["pr"])
         self.canvas.tag_raise(ids["text"])
+
+    # Check for each unique connection name / color combo
+    def update_memory(self):
+
+        current_layer_connections = []
+        for connection in self.map.connections:
+            if connection.layer == self.map.current_layer:
+                current_layer_connections.append(connection)
+
+        self.connection_memory = self.add_memory(current_layer_connections)
+
+    # Recursively reduce the remaining list til you only have unique connections left
+    def add_memory(self, connections):
+
+        if not connections:
+            return []
+
+        first_connection = connections[0]
+
+        remaining_connections = [
+            connection
+            for connection in connections[1:]
+                if connection.name != first_connection.name
+                   or connection.rgb != first_connection.rgb]
+
+        return [first_connection] + self.add_memory(remaining_connections)
+
 
     # ------------------------------
     # DRAW CYCLE FUNCTIONS
@@ -1142,3 +1333,162 @@ class AsterismGUI:
     # Updates objects for animation logic
     def update_cycle(self, dt):
         pass
+
+
+    # ------------------------------
+    # SAVE / LOAD
+    # ------------------------------
+
+    def save_map(self):
+
+        data = {
+            "current_layer": self.map.current_layer,
+            "theme": self.current_theme,
+            "x_offset": self.view_offset_x,
+            "y_offset": self.view_offset_y,
+            "thoughts": [],
+            "connections": []
+        }
+
+        # Save thoughts
+        for i, thought in enumerate(self.map.bubbles):
+            data["thoughts"].append({
+                "id": i,
+                "name": thought.name,
+                "rgb": thought.rgb,
+                "description": thought.description,
+                "x": thought.x,
+                "y": thought.y,
+                "radius": thought.radius,
+                "modified": thought.modified
+            })
+
+        # Save connections
+        for connection in self.map.connections:
+            data["connections"].append({
+                "name": connection.name,
+                "rgb": connection.rgb,
+                "description": connection.description,
+                "layer": connection.layer,
+                "node_one": self.map.bubbles.index(connection.node_one),
+                "node_two": self.map.bubbles.index(connection.node_two),
+                "x": connection.x,
+                "y": connection.y,
+                "modified": connection.modified
+            })
+
+        filepath = filedialog.asksaveasfilename(
+            defaultextension=".json",
+            filetypes=[
+                ("Map files", "*.json"),
+                ("All files", "*.*")
+            ]
+        )
+
+        if not filepath:
+            return
+
+        with open(filepath, "w", encoding="utf-8") as file:
+            json.dump(data, file, indent=4)
+
+    def load_map(self):
+
+        filepath = filedialog.askopenfilename(
+            filetypes=[
+                ("Map files", "*.json"),
+                ("All files", "*.*")
+            ]
+        )
+
+        if not filepath:
+            return
+
+        with open(filepath, "r", encoding="utf-8") as file:
+            data = json.load(file)
+
+        # Clear map and canvas ids
+        self.map.bubbles.clear()
+        self.map.connections.clear()
+        self.bubble_id.clear()
+        self.connection_id.clear()
+        self.canvas.delete("all")
+
+        # Redraw Temp objects
+        self.connection_line = self.canvas.create_line(
+            0, 0, 0, 0,
+            fill="#5C5F72",
+            width=2,
+            state="hidden",
+            smooth=True
+        )
+
+        placement_ring = self.canvas.create_oval(
+            0, 0, 0, 0,
+            fill="#799ED9",
+            state="hidden"
+        )
+        inner_bubble = self.canvas.create_oval(
+            0, 0, 0, 0,
+            fill="#9DA4B0",
+            outline="#89B4FA",
+            width=3,
+            state="hidden"
+        )
+
+        self.placement_guide = {
+            "pr": placement_ring,
+            "inner": inner_bubble
+        }
+
+        # Set to saved layer
+        self.map.current_layer = data["current_layer"]
+
+        # Set theme
+        self.theme_selector.set(data["theme"])
+
+        # Set offset
+        self.view_offset_x = data["x_offset"]
+        self.view_offset_y = data["y_offset"]
+
+        # Recreate thoughts
+        for saved_thought in data["thoughts"]:
+            thought = Thought(
+                name=saved_thought["name"],
+                rgb=saved_thought["rgb"],
+                description=saved_thought["description"],
+                x=saved_thought["x"],
+                y=saved_thought["y"],
+                radius=saved_thought["radius"],
+            )
+
+            thought.modified = saved_thought.get("modified", False)
+
+            self.map.bubbles.append(thought)
+
+            self.id_bubble(thought)
+
+        # Recreate connections
+        for saved_connection in data["connections"]:
+            node_one = self.map.bubbles[saved_connection["node_one"]]
+            node_two = self.map.bubbles[saved_connection["node_two"]]
+
+            connection = Connection(
+                node_one=node_one,
+                node_two=node_two,
+                name=saved_connection["name"],
+                rgb=saved_connection["rgb"],
+                layer=saved_connection["layer"]
+            )
+
+            connection.description = saved_connection["description"]
+            connection.modified = saved_connection.get("modified", False)
+
+            # Restore connection's saved position
+            connection.x = saved_connection["x"]
+            connection.y = saved_connection["y"]
+
+            self.map.connections.append(connection)
+
+            self.id_connection(connection)
+
+        self.change_theme()
