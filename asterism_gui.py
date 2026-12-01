@@ -75,6 +75,10 @@ class AsterismGUI:
         self.colors = THEMES[self.current_theme]
         self.root.configure(bg=self.colors["window"])
 
+        # Set Icon
+        icon = tk.PhotoImage(file="AsterismIcon.png")
+        root.iconphoto(True, icon)
+
         # Asterism Object
         self.map = Asterism()
 
@@ -312,17 +316,12 @@ class AsterismGUI:
         # TEST DATA
         # ------------------------------
 
-        self.map.add_bubble("Hello", "#45475a", "wow", 200, 150, 48)
-        self.map.add_bubble("World", "#45475a", "bop", 500, 150, 48)
-        self.map.add_bubble("Goodbye", "#45475a", "sick", 350, 400, 48)
+        self.map.add_bubble("Hello", "#45475a", "wow", 400, 250, 48)
+        self.map.add_bubble("World", "#45475a", "bop", 680, 250, 48)
 
         self.map.add_connection(self.map.bubbles[0], self.map.bubbles[1], "Winner", "#1C5FC9", 0)
-        self.map.add_connection(self.map.bubbles[0], self.map.bubbles[2], "Tied", "#733572", 0)
-        self.map.add_connection(self.map.bubbles[1], self.map.bubbles[2], "Lost", "#387A31", 0)
-        self.map.add_connection(self.map.bubbles[0], self.map.bubbles[2], "Undecided", "#9C845C", 1)
-
-        self.map.connections[0].x = 300
-        self.map.connections[0].y = 200
+        self.map.add_connection(self.map.bubbles[0], self.map.bubbles[1], "Friends", "#9C845C", 1)
+        self.map.connections[1].modified = True
 
         self.map.add_layer("Tester")
 
