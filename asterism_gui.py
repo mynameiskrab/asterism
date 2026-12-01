@@ -451,27 +451,6 @@ class AsterismGUI:
 
         self.left_is_holding = False
 
-    # Move connection if inside bubble
-    def bump_connection(self, event_x, event_y, connection):
-        clicked = self.find_bubble_at(event_x, event_y, 80, True)
-
-        if clicked:
-            multiplier = 80 / math.hypot(
-                clicked.x - event_x,
-                clicked.y - event_y
-            )
-
-            # Adjust the selected connection coords outside the bubble
-            connection.x = clicked.x + ((
-                     event_x - clicked.x)) * multiplier
-            connection.y = clicked.y + ((
-                     event_y - clicked.y)) * multiplier
-
-        else:
-            connection.x = event_x
-            connection.y = event_y
-
-
     # ------------------------------
     # Left Click Functions
     # ------------------------------
@@ -830,6 +809,8 @@ class AsterismGUI:
         self.map.remove_bubble(self.selected_bubble)
         self.reset_selected()
 
+        self.menus.hide_thought_menu()
+
     # Deletes the selected connection
     def delete_connection(self):
 
@@ -843,6 +824,8 @@ class AsterismGUI:
 
         self.map.remove_connection(self.selected_connection)
         self.reset_selected()
+
+        self.menus.hide_connection_menu()
 
     # Delete layer, remove all connections in that layer, then backup a layer
     def delete_layer(self):
@@ -872,6 +855,26 @@ class AsterismGUI:
     # ------------------------------
     # Utility Methods
     # ------------------------------
+
+    # Move connection if inside bubble
+    def bump_connection(self, event_x, event_y, connection):
+        clicked = self.find_bubble_at(event_x, event_y, 80, True)
+
+        if clicked:
+            multiplier = 80 / math.hypot(
+                clicked.x - event_x,
+                clicked.y - event_y
+            )
+
+            # Adjust the selected connection coords outside the bubble
+            connection.x = clicked.x + ((
+                     event_x - clicked.x)) * multiplier
+            connection.y = clicked.y + ((
+                     event_y - clicked.y)) * multiplier
+
+        else:
+            connection.x = event_x
+            connection.y = event_y
 
     # Change description of a given thought on keystroke
     def update_desc(self, event):
@@ -1339,16 +1342,9 @@ class AsterismGUI:
         dt = current_time - self.last_frame
         self.last_frame = current_time
 
-        #self.update(dt)
-        self.update_cycle(dt)
-
         # Draws canvas
         self.draw_map()
         self.root.after(self.frame_interval, self.draw_cycle)
-
-    # Updates objects for animation logic
-    def update_cycle(self, dt):
-        pass
 
 
     # ------------------------------
@@ -1359,6 +1355,7 @@ class AsterismGUI:
 
         data = {
             "current_layer": self.map.current_layer,
+            "layers": self.map.layer_names,
             "theme": self.current_theme,
             "x_offset": self.view_offset_x,
             "y_offset": self.view_offset_y,
@@ -1428,6 +1425,8 @@ class AsterismGUI:
         self.bubble_id.clear()
         self.connection_id.clear()
         self.canvas.delete("all")
+
+        self.map.layer_names = data["layers"]
 
         # Redraw Temp objects
         self.connection_line = self.canvas.create_line(

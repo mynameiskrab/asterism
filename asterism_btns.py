@@ -156,11 +156,20 @@ class AsterismBtns:
         # Allows customization of thought color
         color_btn = ttk.Button(
             self.connection_menu,
-            text="Recolor",
+            text="Color",
             style = "ConMenu.TButton",
             command = self.gui.change_color
         )
         color_btn.grid(row=1, column=0, padx=4, pady=(0, 4), sticky="w")
+
+        # Reset color customization
+        reset_btn = ttk.Button(
+            self.connection_menu,
+            text="Reset Color",
+            command=self.gui.reset_color,
+            style="ConMenu.TButton",
+        )
+        reset_btn.grid(row=2, column=0, padx=4, pady=(0, 4), sticky="w")
 
         # Deletes this connection, will add a confirmation prompt later
         con_del_btn = ttk.Button(
@@ -170,12 +179,12 @@ class AsterismBtns:
             style = "Delete.TButton",
             width=15
         )
-        con_del_btn.grid(row=2, column=0, padx =4, pady =(0, 4), sticky="w")
+        con_del_btn.grid(row=3, column=0, padx =4, pady =(0, 4), sticky="w")
 
 
         # Text box for a connections description/details
         self.con_description_text = tk.Text(self.connection_menu, width= 14, height=3, wrap="word", takefocus= False)
-        self.con_description_text.grid(row= 3,column= 0, padx=3, pady= (0, 4), sticky="w")
+        self.con_description_text.grid(row= 4,column= 0, padx=3, pady= (0, 4), sticky="w")
 
         # Bind key release to save text
         self.con_description_text.bind("<KeyRelease>", self.gui.update_desc)
@@ -202,7 +211,7 @@ class AsterismBtns:
         # Frame for connection memory
         self.memory_frame = tk.Frame(
             self.memory_menu,
-            width = 112,
+            width = 90,
             height = 140
         )
         self.memory_frame.grid(row = 1, column = 0, rowspan = 4, padx = 4, pady = 4, sticky = "nsew")
@@ -211,7 +220,7 @@ class AsterismBtns:
         # Canvas holds scrollbar and inner frame
         self.memory_canvas = tk.Canvas(
             self.memory_frame,
-            width = 100,
+            width = 0,
             height = 80,
             highlightthickness = 0
         )
@@ -339,7 +348,7 @@ class AsterismBtns:
         for i, memory in enumerate(memories):
             label = tk.Label(
                 self.memory_connections,
-                width = 1,
+                width = 2,
                 height = 1,
                 bg=memory.rgb
             )
